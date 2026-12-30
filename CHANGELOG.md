@@ -22,6 +22,6 @@ Different from tinyasr:
 
 Known limits:
 
-- Tested on macOS with Apple silicon, as x86-64 under Rosetta, and on an Android 13 emulator. The status table in the
-  [README](README.md) has the other systems.
+- AVX-VNNI and AVX-512 are tested on emulated Intel CPUs, Android on an emulator, and iOS not at all. See the table of
+  platforms in the [README](README.md).
 - Model files must be unpacked before loading.

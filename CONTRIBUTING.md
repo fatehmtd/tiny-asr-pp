@@ -86,7 +86,7 @@ differently.
 
 1. Set the version in `CMakeLists.txt` and in the `FetchContent` example of the README, and describe the changes in
    `CHANGELOG.md`.
-2. Push, and wait until CI passes. Update the status table in the README if it tells something new.
+2. Push, and wait until CI passes. Update the table of platforms in the README if it tells something new.
 3. Tag that commit and publish it: `gh release create v0.1.0 --title 0.1.0 --notes-file NOTES.md`, where the notes are the
    version's part of the changelog.
 
