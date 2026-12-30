@@ -3,6 +3,7 @@
 #   tools/fetch_test_data.sh        the test set
 #   tools/fetch_test_data.sh --all  every shipped recognizer model too (~1.5 GB)
 #   tools/fetch_test_data.sh en-ru-uk.tzf ja.tzf   only these models, no clips: enough for ctest
+#   tools/fetch_test_data.sh fr-de.tzf.gz          one as upstream ships it, not unpacked
 set -euo pipefail
 cd "$(dirname "$0")/.."
 commit=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
@@ -11,8 +12,9 @@ mkdir -p .ref/models .ref/clips
 
 model() {
     [ -s ".ref/models/$1" ] && return 0
-    curl -sfL --retry 3 --max-time 280 "https://raw.githubusercontent.com/dkaraush/tinyasr/$commit/models/$1.gz" |
-        gzip -dc > ".ref/models/$1.part.$$" && mv ".ref/models/$1.part.$$" ".ref/models/$1"
+    local unpack="gzip -dc"; [ "$1" = "${1%.gz}" ] || unpack=cat
+    curl -sfL --retry 3 --max-time 280 "https://raw.githubusercontent.com/dkaraush/tinyasr/$commit/models/${1%.gz}.gz" |
+        $unpack > ".ref/models/$1.part.$$" && mv ".ref/models/$1.part.$$" ".ref/models/$1"
 }
 # The first $2 MB of a language's test archive: a cut-off tar, so tar's error at the end is expected.
 clips() {

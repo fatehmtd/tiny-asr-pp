@@ -11,8 +11,8 @@
  * Audio: mono float, 16 kHz, [-1, 1]. One language per recognition; to choose among several, see tinyasrpp_lid_detect.
  * Objects are not thread-safe; loaded models can serve several sessions on different threads.
  * Returned strings are UTF-8 (results: JSON) owned by the object, valid until its next call.
- * Model files are uncompressed (gunzip the .gz upstream ships) and checked when loaded: a bad one gives NULL and the
- * reason in err. Every function accepts NULL for its object and then does nothing. */
+ * Model files load as upstream ships them (.gz) or unpacked, which loads faster and needs less memory while loading.
+ * They are checked when loaded: a bad one gives NULL and the reason in err. Every function accepts NULL for its object and then does nothing. */
 #ifndef TINYASRPP_H
 #define TINYASRPP_H
 #include <stddef.h>
@@ -41,7 +41,7 @@ typedef struct tinyasrpp_lid tinyasrpp_lid;
 
 /* ---- models */
 
-/* The recognizer (.tzf, versions 3 to 7), from memory (copied) or from a UTF-8 path (read one tensor at a time). */
+/* The recognizer (.tzf, versions 3 to 7), from memory (copied) or from a UTF-8 path (unpacked: read one tensor at a time). */
 TINYASRPP_API tinyasrpp_models *tinyasrpp_load(const uint8_t *asr, size_t asr_len, char *err, size_t err_len);
 TINYASRPP_API tinyasrpp_models *tinyasrpp_load_file(const char *asr_path, char *err, size_t err_len);
 /* Optional paragraph model (.tpar): results then hold "\n" / "\n\n" words. NULL: none. While no session or file of

@@ -2,6 +2,13 @@
 
 Versions follow [semantic versioning](https://semver.org). Until 1.0, a new minor version may change the API.
 
+## 0.1.1 (unreleased)
+
+- Model files load as tinyasr ships them, compressed with gzip. Every function that loads a model accepts them, and their
+  checksum is verified. Unpacked files still load faster and need less memory while loading.
+- The decompressor is part of [miniz](https://github.com/richgel999/miniz) (MIT license), built into the library under names
+  of its own. There is still nothing else to link.
+
 ## 0.1.0 (2026-12-30)
 
 The first release: [tinyasr](https://github.com/dkaraush/tinyasr) at commit `c2e03f26`, ported from Rust to C++17 with a C

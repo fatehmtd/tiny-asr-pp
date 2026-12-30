@@ -6,7 +6,7 @@ defaults:
   run:
     shell: bash
 env:
-  MODELS: en-ru-uk.tzf ja.tzf tinylid.bin
+  MODELS: en-ru-uk.tzf ja.tzf tinylid.bin en-ru-uk.tzf.gz tinylid.bin.gz
 
 jobs:
   test:

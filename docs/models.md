@@ -7,14 +7,17 @@ rates for each language.
 
 ## Download
 
-They are compressed there. This library reads them unpacked:
+The same files are on Hugging Face, in [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR). They
+are compressed, and this library loads them as they are:
 
 ```sh
-base=https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models
-curl -fL $base/en-ru-uk.tzf.gz | gunzip > en-ru-uk.tzf
+curl -fLO https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-ru-uk.tzf.gz
 ```
 
-`tools/fetch_test_data.sh en-ru-uk.tzf` does the same, into `.ref/models`.
+If you unpack one first (`gunzip en-ru-uk.tzf.gz`), it loads faster and needs less memory while loading. For `fr-de` on an
+Apple M3 Pro, that is 140 ms instead of 290 ms, and a peak of 70 MB instead of 140 MB. The results are the same.
+
+`tools/fetch_test_data.sh en-ru-uk.tzf` downloads and unpacks one into `.ref/models`.
 
 A recognizer is a download of about 30 to 40 MB, and 35 to 50 MB unpacked. Two more files are optional:
 

@@ -8,13 +8,13 @@ attach the audio if you may share it. If the Rust library gives the same text, r
 
 ```sh
 cmake -B build && cmake --build build
-tools/fetch_test_data.sh en-ru-uk.tzf ja.tzf tinylid.bin   # without them, the tests that need a model are skipped
+tools/fetch_test_data.sh en-ru-uk.tzf ja.tzf tinylid.bin en-ru-uk.tzf.gz tinylid.bin.gz   # without them, the tests that need a model are skipped
 ctest --test-dir build --output-on-failure
 ```
 
 | Test | Checks |
 |---|---|
-| `unit`, `unit_*` | text rules, threads, and that all kernels give the results they should. The variants force one kernel each |
+| `unit`, `unit_*` | text rules, gzip, threads, and that all kernels give the results they should. The variants force one kernel each |
 | `api` | every function of the header from C, also with `NULL` |
 | `example_*` | the example programs |
 | `golden_*` | two clips against what the Rust library said (`tests/golden`) |
@@ -45,6 +45,7 @@ File names follow tinyasr's modules, so that its changes are easy to carry over.
 | `fbank.cpp`, `embed.cpp` | audio features and the layers before the encoder |
 | `context.cpp`, `tinypar.cpp`, `lid.cpp` | favoured phrases, paragraphs, language identification |
 | `tensors.cpp`, `models.cpp` | reading and checking model files |
+| `gzip.cpp` | unpacking them, with [miniz](https://github.com/richgel999/miniz)'s decompressor (`third_party/miniz`) |
 | `kernels*.cpp`, `kernels_x86.inl`, `loops.inl` | matrix products and other loops, for each kind of CPU |
 | `par.cpp` | threads |
 

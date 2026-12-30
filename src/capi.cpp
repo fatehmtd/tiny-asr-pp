@@ -5,6 +5,7 @@
 #include <cstring>
 #include <memory>
 #include "file.h"
+#include "gzip.h"
 #include "lid.h"
 #include "session.h"
 #include "unicode.h"
@@ -41,6 +42,13 @@ template <class T, class F> T guarded(T fail, char *err, size_t len, const F &f)
 
 // A string of the caller's; empty if null or not UTF-8.
 std::string_view text(const char *s) { return s && valid_utf8(s) ? std::string_view(s) : std::string_view(); }
+
+// f(the model file), unpacked first if it is gzip data
+template <class F> auto unpacked(const uint8_t *p, size_t n, const F &f) {
+    if (!is_gzip(p, n)) return f(p, n);
+    const Bytes b = gunzip(p, n);
+    return f(b.p.get(), b.n);
+}
 
 // The parts of a list of codes; no empty ones.
 LanguageId::Codes codes(std::string_view list) {
@@ -149,7 +157,7 @@ tinyasrpp_models *tinyasrpp_load_file(const char *path, char *err, size_t err_le
 int tinyasrpp_set_para(tinyasrpp_models *m, const uint8_t *para, size_t len, char *err, size_t err_len) {
     return guarded(0, err, err_len, [&] {
         if (!m) throw Error("no models");
-        if (para && len) m->para = TinyPar(para, len);
+        if (para && len) m->para = unpacked(para, len, [](const uint8_t *p, size_t n) { return TinyPar(p, n); });
         else m->para.reset();
         return 1;
     });
@@ -249,7 +257,7 @@ void tinyasrpp_file_set_context(tinyasrpp_file *f, const char *title, const char
 void tinyasrpp_file_free(tinyasrpp_file *f) { delete f; }
 
 tinyasrpp_lid *tinyasrpp_lid_load(const uint8_t *model, size_t len) {
-    return guarded<tinyasrpp_lid *>(nullptr, nullptr, 0, [&] { return model ? new tinyasrpp_lid(model, len) : nullptr; });
+    return guarded<tinyasrpp_lid *>(nullptr, nullptr, 0, [&] { return model ? unpacked(model, len, [](const uint8_t *p, size_t n) { return new tinyasrpp_lid(p, n); }) : nullptr; });
 }
 void tinyasrpp_lid_free(tinyasrpp_lid *m) { delete m; }
 uint32_t tinyasrpp_lid_num_languages(const tinyasrpp_lid *m) { return m ? static_cast<uint32_t>(m->langs.size()) : 0; }
