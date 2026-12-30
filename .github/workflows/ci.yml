@@ -1,0 +1,88 @@
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  MODELS: en-ru-uk.tzf ja.tzf tinylid.bin
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, ubuntu-24.04-arm, windows-latest]
+        shared: ['OFF', 'ON']
+        exclude: [{ os: windows-latest, shared: 'ON' }] # its tests would need the DLL next to them
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with: { path: .ref/models, key: "models-${{ hashFiles('tools/fetch_test_data.sh') }}", enableCrossOsArchive: true }
+      - run: tools/fetch_test_data.sh $MODELS
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=${{ matrix.shared }} -DCMAKE_INSTALL_PREFIX="$PWD/installed"
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: find_package from another project
+        run: |
+          cmake --install build --config Release
+          cmake -S tests/package -B build-package -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/installed"
+          cmake --build build-package --config Release
+          ctest --test-dir build-package -C Release --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        flags: ['address,undefined,float-cast-overflow', thread]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with: { path: .ref/models, key: "models-${{ hashFiles('tools/fetch_test_data.sh') }}", enableCrossOsArchive: true }
+      - run: tools/fetch_test_data.sh $MODELS
+      - run: cmake -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS="-fsanitize=${{ matrix.flags }} -fno-sanitize-recover=all"
+      - run: cmake --build build --parallel
+      - run: sudo sysctl vm.mmap_rnd_bits=28 # ThreadSanitizer cannot place its memory with more
+      - run: ctest --test-dir build --output-on-failure
+      - name: damaged model files
+        if: matrix.flags != 'thread'
+        run: for m in $MODELS; do build/test_corrupt .ref/models/$m 25; done
+
+  # Every x86 level on emulated CPUs, whatever the runner has. Each one must really use the kernels meant for it.
+  x86-levels:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with: { path: .ref/models, key: "models-${{ hashFiles('tools/fetch_test_data.sh') }}", enableCrossOsArchive: true }
+      - run: tools/fetch_test_data.sh $MODELS
+      - name: Intel Software Development Emulator
+        run: |
+          curl -sfL --retry 3 -o sde.tar.xz https://downloadmirror.intel.com/934942/sde-external-10.17.0-2026-12-02-lin.tar.xz
+          echo "3e09681a4580a9385fb9446b949797ac2a36478aa0af6486ccab96481361035c  sde.tar.xz" | sha256sum -c
+          mkdir sde && tar -xJf sde.tar.xz -C sde --strip-components 1
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
+      - run: |
+          for c in nhm:f32 hsw:avx2 adl:avxvnni spr:avx512; do
+            echo "== $c"
+            sde/sde64 -${c%:*} -- build/test_unit | tee out.txt
+            grep -q "kernels: ${c#*:}$" out.txt
+            printf '#!/bin/sh\nexec "%s" -%s -- "%s" "$@"\n' "$PWD/sde/sde64" "${c%:*}" "$PWD/build/transcribe" > emulated && chmod +x emulated
+            for l in en:en-ru-uk ja:ja; do
+              cmake -DNAME=${l%:*}-file -DLANG=${l%:*} -DARCH=x86_64 -DMODEL=.ref/models/${l#*:}.tzf -DEXE="$PWD/emulated" -DDIR=tests/golden -P tests/golden.cmake
+            done
+          done
+
+  android:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86_64]
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          cmake -B build -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=24 -DTINYASRPP_TESTS=OFF
+          cmake --build build --parallel

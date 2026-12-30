@@ -1,0 +1,260 @@
+diff --git a/src/ffi.rs b/src/ffi.rs
+index 4d4f8cc..3137661 100644
+--- a/src/ffi.rs
++++ b/src/ffi.rs
+@@ -602,6 +602,70 @@ pub unsafe extern "C" fn tinyasr_file_free(f: *mut CFile) {
+     }
+ }
+ 
++// ---- oracle additions (tools/oracle.patch)
++
++/// voiced: 0 / 1, the host's flag; -1: Silero.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn tinyasr_x_session_push(s: *mut CSession, pcm: *const f32, n: usize, voiced: i32) -> *const c_char {
++    let Some(s) = (unsafe { s.as_mut() }) else { return core::ptr::null() };
++    s.s.ext = if voiced < 0 { None } else { Some(voiced != 0) };
++    let e = events_json(&s.s.push(unsafe { samples(pcm, n) }));
++    put(&mut s.out, &e)
++}
++
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn tinyasr_x_session_finish(s: *mut CSession, complete: i32) -> *const c_char {
++    let Some(s) = (unsafe { s.as_mut() }) else { return core::ptr::null() };
++    s.s.complete = complete != 0;
++    let e = events_json(&s.s.finish());
++    put(&mut s.out, &e)
++}
++
++/// The speech flags so far, one '0' / '1' per 40 ms frame.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn tinyasr_x_session_flags(s: *mut CSession) -> *const c_char {
++    let Some(s) = (unsafe { s.as_mut() }) else { return core::ptr::null() };
++    let l = s.s.log.clone();
++    put(&mut s.out, &l)
++}
++
++unsafe fn phrases<'a>(p: *const *const c_char, n: usize) -> Vec<&'a str> {
++    (0..n).map(|i| unsafe { text(*p.add(i)) }).collect()
++}
++
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn tinyasr_x_session_set_phrases(s: *mut CSession, p: *const *const c_char, n: usize, score: f32) {
++    let Some(s) = (unsafe { s.as_mut() }) else { return };
++    s.s.set_context_phrases(&unsafe { phrases(p, n) }, score);
++}
++
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn tinyasr_x_file_push(f: *mut CFile, pcm: *const f32, n: usize, voiced: i32) {
++    let Some(f) = (unsafe { f.as_mut() }) else { return };
++    let x = unsafe { samples(pcm, n) };
++    if voiced < 0 { f.f.push(x) } else { f.f.push_voiced(x, voiced != 0) }
++}
++
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn tinyasr_x_file_finish(f: *mut CFile, complete: i32) {
++    let Some(f) = (unsafe { f.as_mut() }) else { return };
++    f.f.complete = complete != 0;
++    f.f.finish();
++}
++
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn tinyasr_x_file_flags(f: *mut CFile) -> *const c_char {
++    let Some(f) = (unsafe { f.as_mut() }) else { return core::ptr::null() };
++    let l = f.f.log.clone();
++    put(&mut f.out, &l)
++}
++
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn tinyasr_x_file_set_phrases(f: *mut CFile, p: *const *const c_char, n: usize, score: f32) {
++    let Some(f) = (unsafe { f.as_mut() }) else { return };
++    f.f.set_context_phrases(&unsafe { phrases(p, n) }, score);
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/src/file.rs b/src/file.rs
+index d761668..ae60ba8 100644
+--- a/src/file.rs
++++ b/src/file.rs
+@@ -46,6 +46,9 @@ pub struct Transcription<'m> {
+     pending: alloc::collections::VecDeque<Vec<Word>>, // multi-piece lookahead (~4 pieces) when tinypar is bound
+     ctx_graph: Option<crate::context::ContextGraph>, // context biasing
+     eof: bool,
++    pub ext: Option<Vec<bool>>, // oracle: the host's flags, one per frame from the start
++    pub complete: bool,
++    pub log: String,
+ }
+ 
+ impl<'m> Transcription<'m> {
+@@ -61,7 +64,7 @@ impl<'m> Transcription<'m> {
+             vad: VadState::new(), vad_in: false, vad_done: 0,
+             lang, beam: beam.max(1), open0: 0, ctx: 0, eou_tried_to: 0, ended: true, last_end: 0.0,
+             para: crate::tinypar::ParaState::new(), pending: alloc::collections::VecDeque::new(),
+-            ctx_graph: None, eof: false,
++            ctx_graph: None, eof: false, ext: None, complete: false, log: String::new(),
+         })
+     }
+ 
+@@ -95,6 +98,19 @@ impl<'m> Transcription<'m> {
+         self.total_samples += pcm.len();
+     }
+ 
++    /// Oracle: push with the host's flag.
++    pub fn push_voiced(&mut self, pcm: &[f32], voiced: bool) {
++        if !self.audio_eof && !pcm.is_empty() {
++            let (a, b) = (self.total_samples, self.total_samples + pcm.len());
++            let e = self.ext.get_or_insert_with(Vec::new);
++            e.resize(b.div_ceil(FR as usize), false);
++            if voiced {
++                e[a / FR as usize..].fill(true);
++            }
++        }
++        self.push(pcm);
++    }
++
+     /// Mark end-of-audio: pads any trailing partial 40 ms frame with zeros and allows remaining pieces to flush.
+     pub fn finish(&mut self) {
+         if self.audio_eof {
+@@ -155,6 +171,10 @@ impl<'m> Transcription<'m> {
+         let base_samp = self.base_frame * FR as usize;
+         for f in self.base_frame + self.vf.len()..to {
+             let end = (f + 1) * FR as usize;
++            if let Some(e) = &self.ext {
++                self.vad_in = e.get(f).copied().unwrap_or(false);
++                self.vad_done = end;
++            }
+             while self.vad_done + CHUNK <= end {
+                 let off = self.vad_done.saturating_sub(base_samp);
+                 let Some(chunk) = self.audio.get(off..off + CHUNK) else {
+@@ -165,6 +185,7 @@ impl<'m> Transcription<'m> {
+                 self.vad_done += CHUNK;
+             }
+             self.vf.push(self.vad_in);
++            self.log.push(if self.vad_in { '1' } else { '0' });
+         }
+     }
+ 
+@@ -320,7 +341,7 @@ impl Transcription<'_> {
+                     }
+                 }
+             }
+-            let end = eou || quiet >= LONG; // the sentence is over: a dot if the model wrote none
++            let end = eou || quiet >= LONG || (self.complete && self.audio_eof && b >= n); // the sentence is over: a dot if the model wrote none
+             if !self.audio_eof {
+                 // Before EOF, wait until the piece reaches a boundary (EOU, 3 s silence, or 20 s cap)
+                 // plus 1 s of VAD lookahead for `spans`.
+diff --git a/src/model.rs b/src/model.rs
+index d9b2588..870a4b1 100644
+--- a/src/model.rs
++++ b/src/model.rs
+@@ -1445,6 +1445,20 @@ fn file_langs(w: &Tensors, n: usize) -> R<Vec<LangInfo>> {
+             }
+             l.ends = w.text.get(&crate::compat::cat_idx("lang.", k, ".ends")).cloned().unwrap_or_default();
+             l.trim = w.text.get(&crate::compat::cat_idx("lang.", k, ".trim")).cloned().unwrap_or_default();
++            // tinyasrpp's fix: the files of these languages do not declare their marks (docs/end-marks.md)
++            if one(k, "full_stop").is_none() && l.ends.is_empty() {
++                let marks = match code.split(['-', '_']).next().unwrap_or("") {
++                    "ja" | "yue" => Some(('。', "。？！", "，、；：")),
++                    "as" | "bn" | "or" | "pa" => Some(('।', "।", "")),
++                    "am" => Some(('።', "።፧", "፣፤፥፦")),
++                    "hy" => Some(('։', "։", "՝")),
++                    "my" => Some(('။', "။", "၊")),
++                    _ => None,
++                };
++                if let Some((stop, ends, trim)) = marks {
++                    (l.full_stop, l.ends, l.trim) = (stop, ends.into(), trim.into());
++                }
++            }
+             Ok(l)
+         })
+         .collect()
+diff --git a/src/session.rs b/src/session.rs
+index 21ba657..36bb204 100644
+--- a/src/session.rs
++++ b/src/session.rs
+@@ -88,6 +88,10 @@ pub struct Session<'m> {
+     last_frozen: Vec<(f64, String)>, // last few frozen words (end s, norm) to dedup late stream tail after freeze
+     committed: Vec<Vec<Word>>, // kept only when tinypar is set, to format with full context at finish()
+     ctx_graph: Option<crate::context::ContextGraph>, // context biasing for full-context re-decodes
++    pub ext: Option<bool>, // oracle: the host's flag for the frame being processed (None: Silero)
++    ext_pend: bool,
++    pub complete: bool,
++    pub log: String,
+ }
+ 
+ impl<'m> Session<'m> {
+@@ -140,6 +144,10 @@ impl<'m> Session<'m> {
+             last_frozen: Vec::new(),
+             committed: Vec::new(),
+             ctx_graph: None,
++            ext: None,
++            ext_pend: false,
++            complete: false,
++            log: String::new(),
+         })
+     }
+ 
+@@ -180,9 +188,14 @@ impl<'m> Session<'m> {
+         self.pending.extend_from_slice(x);
+         let n = self.pending.len() / FR as usize * FR as usize;
+         let frames: Vec<f32> = self.pending.drain(..n).collect();
++        let flag = self.ext;
+         for f in frames.chunks_exact(FR as usize) {
++            self.ext = flag.map(|v| v || self.ext_pend);
++            self.ext_pend = false;
+             self.frame(f);
+         }
++        self.ext = flag;
++        self.ext_pend = !self.pending.is_empty() && (self.ext_pend || flag == Some(true));
+         core::mem::take(&mut self.ev)
+     }
+ 
+@@ -199,6 +212,7 @@ impl<'m> Session<'m> {
+         }
+         if !self.pending.is_empty() {
+             let rest = core::mem::take(&mut self.pending);
++            self.ext = self.ext.map(|_| self.ext_pend);
+             self.frame(&rest);
+         }
+         self.finished = true;
+@@ -206,7 +220,7 @@ impl<'m> Session<'m> {
+             self.stream.finish();
+         }
+         self.redecode(true);
+-        self.close_last();
++        if self.complete { self.end_sentence() } else { self.close_last() }
+         self.commit(true);
+         self.stoks.clear();
+         self.display();
+@@ -539,12 +553,16 @@ impl<'m> Session<'m> {
+         // Silero, 32 ms chunks; speech from p > vad_on until p <= vad_off
+         let (vad_on, vad_off) = (self.m.asr.vad_on, self.m.asr.vad_off);
+         self.vbuf.extend_from_slice(&f);
+-        while self.vbuf.len() >= CHUNK {
++        while self.ext.is_none() && self.vbuf.len() >= CHUNK {
+             let p = self.m.vad.chunk(&mut self.vst, &self.vbuf[..CHUNK]);
+             self.vbuf.drain(..CHUNK);
+             self.v_on = p > vad_on || (self.v_on && p > vad_off);
+         }
++        if let Some(v) = self.ext {
++            self.v_on = v;
++        }
+         let voiced = self.v_on;
++        self.log.push(if voiced { '1' } else { '0' });
+         // end of utterance: the end-of-turn head at 0.24 s of silence (it was trained on 0-0.5 s of silence after the
+         // speech), from a second pass over the turn so far (<= 30 s); ended at P > 0.5, frozen at 0.48 s of silence so
+         // the re-decode hears the word's end (speech before that cancels it); a "no" is asked again at 0.48 s; or
+diff --git a/src/text.rs b/src/text.rs
+index 6359e55..caa851f 100644
+--- a/src/text.rs
++++ b/src/text.rs
+@@ -222,7 +222,7 @@ const LAG: f64 = 0.32;
+ /// Ends a sentence: . ? ! … (Khmer ។, Persian ؟) or one of the language's own ends from the model file
+ /// ("lang.K.ends", Chinese 。？！), optionally followed by a closing quote.
+ pub fn is_end(w: &str, lang: &LangInfo) -> bool {
+-    let w = w.strip_suffix(['"', '»']).unwrap_or(w);
++    let w = w.strip_suffix(['"', '»', '」']).unwrap_or(w);
+     w.ends_with(['.', '?', '!', '…', '។', '؟']) || w.chars().next_back().is_some_and(|c| lang.ends.contains(c))
+ }
+ 
