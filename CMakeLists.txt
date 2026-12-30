@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(tinyasrpp VERSION 0.1.0 LANGUAGES CXX)
+project(tinyasrpp VERSION 0.1.1 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
   set(TINYASRPP_TOP ON)
@@ -14,7 +14,7 @@ option(TINYASRPP_TESTS "Build the tests" ${TINYASRPP_TOP})
 option(TINYASRPP_INSTALL "Add install rules" ${TINYASRPP_TOP})
 
 add_library(tinyasrpp
-  src/capi.cpp src/context.cpp src/embed.cpp src/fbank.cpp src/file.cpp src/kernels.cpp
+  src/capi.cpp src/context.cpp src/embed.cpp src/fbank.cpp src/file.cpp src/gzip.cpp src/kernels.cpp
   src/kernels_arm64.cpp src/kernels_avx2.cpp src/kernels_avx512.cpp src/kernels_avxvnni.cpp src/kernels_dot.cpp src/kernels_i8mm.cpp
   src/lid.cpp src/model.cpp src/models.cpp src/par.cpp src/session.cpp src/tensors.cpp src/text.cpp src/tinypar.cpp
   src/unicode.cpp src/zapformer.cpp src/zipformer.cpp)
@@ -84,6 +84,7 @@ if(TINYASRPP_INSTALL)
   install(FILES cmake/tinyasrppConfig.cmake ${CMAKE_CURRENT_BINARY_DIR}/tinyasrppConfigVersion.cmake DESTINATION ${package})
   install(FILES include/tinyasrpp.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
   install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/tinyasrpp)
+  install(FILES third_party/miniz/LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/tinyasrpp/miniz)
 endif()
 
 if(TINYASRPP_TOOLS)
@@ -128,9 +129,11 @@ if(TINYASRPP_TESTS)
     add_test(NAME example_recording COMMAND recording ${english_model} en ${english_wav})
     add_test(NAME example_live COMMAND live ${english_model} en ${english_wav})
     add_test(NAME example_language COMMAND language ${TINYASRPP_MODELS}/tinylid.bin ${english_model} ${english_wav})
-    set_tests_properties(example_recording example_live PROPERTIES PASS_REGULAR_EXPRESSION "displayed on the pyramids, and the different")
-    set_tests_properties(example_language PROPERTIES PASS_REGULAR_EXPRESSION "^en .*displayed on the pyramids, and the different")
-    set_tests_properties(example_recording example_live example_language PROPERTIES SKIP_REGULAR_EXPRESSION "cannot (read|open)")
+    add_test(NAME example_recording_gz COMMAND recording ${english_model}.gz en ${english_wav})
+    add_test(NAME example_language_gz COMMAND language ${TINYASRPP_MODELS}/tinylid.bin.gz ${english_model}.gz ${english_wav})
+    set_tests_properties(example_recording example_recording_gz example_live PROPERTIES PASS_REGULAR_EXPRESSION "displayed on the pyramids, and the different")
+    set_tests_properties(example_language example_language_gz PROPERTIES PASS_REGULAR_EXPRESSION "^en .*displayed on the pyramids, and the different")
+    set_tests_properties(example_recording example_recording_gz example_live example_language example_language_gz PROPERTIES SKIP_REGULAR_EXPRESSION "cannot (read|open)")
   endif()
   if(TINYASRPP_TOOLS AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     if("${CMAKE_OSX_ARCHITECTURES};${CMAKE_SYSTEM_PROCESSOR};${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}" MATCHES "^(arm64|;(aarch64|arm64|ARM64))")

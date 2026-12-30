@@ -57,7 +57,7 @@ More to copy from: [a recording](examples/recording.cpp), [live audio](examples/
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(tinyasrpp GIT_REPOSITORY https://github.com/fatehmtd/tiny-asr-pp.git GIT_TAG v0.1.0)
+FetchContent_Declare(tinyasrpp GIT_REPOSITORY https://github.com/fatehmtd/tiny-asr-pp.git GIT_TAG v0.1.1)
 FetchContent_MakeAvailable(tinyasrpp)
 target_link_libraries(app PRIVATE tinyasrpp::tinyasrpp)
 ```
@@ -175,5 +175,7 @@ Apache License 2.0, like tinyasr: see [LICENSE](LICENSE). The engine design and 
 - **Models** are not in this repository. They belong to tinyasr and have the same licence. Its authors trained them mainly
   on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (ESPnet, CC BY 3.0), and the Uzbek model together with
   [kotib.ai](https://kotib.ai/).
+- **Built in:** the decompressor of [miniz](https://github.com/richgel999/miniz) (MIT, [its licence](third_party/miniz/LICENSE)),
+  for the compressed model files.
 - **Test clips** in `tests/golden` are from [FLEURS](https://huggingface.co/datasets/google/fleurs) (Google, CC BY 4.0),
   unchanged.

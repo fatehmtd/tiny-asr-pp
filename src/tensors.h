@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include "error.h"
+#include "gzip.h"
 #include "kernels.h"
 
 namespace tinyasrpp {
@@ -43,8 +44,8 @@ struct Tensor {
 
 class Tensors {
 public:
-    // The memory must stay valid while this lives; a file is read one tensor at a time.
-    Tensors(const uint8_t *data, size_t len) : data_(data), len_(len) { parse(); }
+    // The memory must stay valid while this lives; a file is read one tensor at a time. Gzip data is unpacked first, whole.
+    Tensors(const uint8_t *data, size_t len);
     explicit Tensors(File file);
 
     std::map<std::string, int32_t> cfg;
@@ -69,12 +70,14 @@ public:
 private:
     struct Meta { std::vector<size_t> dims; int bits; size_t group, row, off, len, scale_off, scale_len; bool half; };
     void parse();
+    void unpack(const uint8_t *data, size_t len);
     void read(size_t off, void *dst, size_t n);
     size_t skip(size_t n); // moves pos_ on; returns where it was
     void align4() { skip((4 - pos_ % 4) % 4); }
     uint32_t number(size_t bytes);
     std::string string();
 
+    Bytes unpacked_;
     const uint8_t *data_ = nullptr;
     File file_;
     size_t len_ = 0, pos_ = 0, at_ = 0; // at_: where the file itself stands

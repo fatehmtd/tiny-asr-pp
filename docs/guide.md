@@ -165,7 +165,8 @@ model must not be used from two threads at the same time.
 ## Errors and lifetimes
 
 - Functions that load or create something return `NULL` on failure and write the reason to `err`.
-- Model files are checked while loading, so a damaged one is refused.
+- Model files are checked while loading, so a damaged one is refused. They may be compressed (`.gz`) or
+  [unpacked](models.md#download).
 - C++ exceptions never leave the library.
 - Every function accepts `NULL` for its object and then does nothing.
 - Returned strings belong to the object. They are valid until the next call on it, so copy what you want to keep.

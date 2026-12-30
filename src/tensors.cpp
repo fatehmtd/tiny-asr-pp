@@ -1,4 +1,5 @@
 #include "tensors.h"
+#include <algorithm>
 #include <climits>
 #include <cstring>
 #include "par.h"
@@ -55,6 +56,17 @@ Vec Tensor::floats() const {
     return out;
 }
 
+void Tensors::unpack(const uint8_t *data, size_t len) {
+    unpacked_ = gunzip(data, len);
+    data_ = unpacked_.p.get();
+    len_ = unpacked_.n;
+}
+
+Tensors::Tensors(const uint8_t *data, size_t len) : data_(data), len_(len) {
+    if (is_gzip(data, len)) unpack(data, len);
+    parse();
+}
+
 Tensors::Tensors(File file) : file_(std::move(file)) {
     if (!file_) throw Error("model file: cannot open");
     // `long` has 32 bits on Windows: files of 2 GB and more are refused there (models have about 20 MB)
@@ -62,6 +74,14 @@ Tensors::Tensors(File file) : file_(std::move(file)) {
     const long n = std::ftell(file_.get());
     if (n < 0 || std::fseek(file_.get(), 0, SEEK_SET) != 0) throw Error("model file: cannot read");
     len_ = static_cast<size_t>(n);
+    uint8_t magic[2] = {0, 0};
+    read(0, magic, std::min<size_t>(len_, 2));
+    if (is_gzip(magic, 2)) {
+        const std::unique_ptr<uint8_t[]> b(new uint8_t[len_]);
+        read(0, b.get(), len_);
+        file_.reset();
+        unpack(b.get(), len_);
+    }
     parse();
 }
 

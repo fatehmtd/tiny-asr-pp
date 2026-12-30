@@ -1,5 +1,5 @@
 // A damaged model file is refused or still runs, but never crashes. Build with ASan and UBSan for it to mean anything.
-//   corrupt MODEL.tzf|tinylid.bin|tinypar.tpar ROUNDS [SEED]
+//   corrupt MODEL.tzf[.gz]|tinylid.bin[.gz]|tinypar.tpar ROUNDS [SEED]
 #include <algorithm>
 #include <tinyasrpp.h>
 #include <cmath>
@@ -9,12 +9,13 @@
 #include <random>
 #include <string>
 #include <vector>
+#include "../src/gzip.h"
 #include "../src/tinypar.h"
 #include "check.h"
 
 // Loads the bytes and, if they pass as a model, uses it.
-static bool run(const std::vector<uint8_t> &b) {
-    if (b.size() > 4 && !std::memcmp(b.data(), "TLID", 4)) {
+static bool run(const std::vector<uint8_t> &b, bool language = false) {
+    if (language || (b.size() > 4 && !std::memcmp(b.data(), "TLID", 4))) {
         tinyasrpp_lid *m = tinyasrpp_lid_load(b.data(), b.size());
         if (!m) return false;
         std::vector<float> x(16000, 0.01f), p(tinyasrpp_lid_num_languages(m));
@@ -54,8 +55,9 @@ int main(int argc, char **argv) {
     std::ifstream in(argv[1], std::ios::binary);
     const std::vector<uint8_t> good{std::istreambuf_iterator<char>(in), {}};
     std::mt19937 rng(argc > 3 ? static_cast<unsigned>(std::atoi(argv[3])) : 1);
-    CHECK(good.size() > 100 && run(good));
-    for (size_t n : {size_t{0}, size_t{3}, size_t{4}, size_t{9}, size_t{200}, good.size() / 2, good.size() - 1}) CHECK(!run({good.begin(), good.begin() + static_cast<std::ptrdiff_t>(n)}));
+    const bool language = tinyasrpp::is_gzip(good.data(), good.size()) && !std::memcmp(tinyasrpp::gunzip(good.data(), good.size()).p.get(), "TLID", 4);
+    CHECK(good.size() > 100 && run(good, language));
+    for (size_t n : {size_t{0}, size_t{3}, size_t{4}, size_t{9}, size_t{200}, good.size() / 2, good.size() - 1}) CHECK(!run({good.begin(), good.begin() + static_cast<std::ptrdiff_t>(n)}, language));
     // where the settings and the names of tensors are: damage there does the most
     std::vector<size_t> names;
     for (const char *s : {"n_scales", "n_packed", "shape", "lang_list", "encoder", "decoder", "joiner", "eou_head", "lang", "dim", "kernel", "chunk", "context", "vad_"})
@@ -69,7 +71,7 @@ int main(int argc, char **argv) {
             const size_t at = rng() % 8 ? names[rng() % names.size()] + rng() % 96 : rng() % b.size();
             if (at < b.size()) b[at] = static_cast<uint8_t>(rng() % 3 == 0 ? rng() : rng() % 2 ? b[at] ^ (1u << rng() % 8) : 0xff * (rng() % 2));
         }
-        loaded += run(b);
+        loaded += run(b, language);
     }
     std::printf("ok: %d of %d damaged files still loaded\n", loaded, rounds);
 }

@@ -6,6 +6,7 @@
 #include <thread>
 #include <tuple>
 #include "../src/context.h"
+#include "../src/gzip.h"
 #include "../src/lid.h"
 #include "../src/models.h"
 #include "../src/text.h"
@@ -382,7 +383,48 @@ static void threads() {
     }
 }
 
+// "abc" 300 times, as `gzip` compresses it
+static void gzip() {
+    const std::vector<uint8_t> body{0x4b, 0x4c, 0x4a, 0x4e, 0x1c, 0x45, 0xa3, 0x68, 0x14, 0x0d, 0x1c, 0x02, 0x00, 0x45, 0x29, 0x43, 0x26, 0x84, 0x03, 0x00, 0x00};
+    const auto file = [&](uint8_t flags, const std::string &extra) {
+        std::vector<uint8_t> b{0x1f, 0x8b, 8, flags, 0, 0, 0, 0, 0, 3};
+        b.insert(b.end(), extra.begin(), extra.end());
+        b.insert(b.end(), body.begin(), body.end());
+        return b;
+    };
+    const auto opens = [](const std::vector<uint8_t> &b) {
+        const std::vector<uint8_t> exact(b); // its end is the end of the memory, for ASan
+        try {
+            const Bytes r = gunzip(exact.data(), exact.size());
+            CHECK(r.n == 900);
+            for (size_t i = 0; i < r.n; i++) CHECK(r.p[i] == "abc"[i % 3]);
+            return true;
+        } catch (const Error &) {
+            return false;
+        }
+    };
+    const std::vector<uint8_t> good = file(0, "");
+    using namespace std::string_literals;
+    CHECK(is_gzip(good.data(), good.size()) && !is_gzip(good.data(), 1) && !is_gzip(nullptr, 0));
+    CHECK(opens(good) && opens(file(8, "a.tzf\0"s)) && opens(file(16, "\0"s)) && opens(file(4 | 8 | 16 | 2, "\2\0xya\0b\0cc"s)));
+    CHECK(!opens(file(0x20, "")) && !opens(file(8, std::string(5, 'a'))) && !opens(file(4, "\xff\xff"s)));
+    for (size_t n = 0; n < good.size(); n++) CHECK(!opens({good.begin(), good.begin() + static_cast<std::ptrdiff_t>(n)}));
+    for (size_t i = 0; i < good.size() * 8; i++) { // every bit; the date, the level and the system do not matter
+        std::vector<uint8_t> b = good;
+        b[i / 8] ^= static_cast<uint8_t>(1u << i % 8);
+        if (i / 8 < 4 || i / 8 > 9) opens(b); // right or refused
+        else CHECK(opens(b));
+    }
+    std::vector<uint8_t> b = good;
+    b.push_back(0);
+    CHECK(!opens(b));
+    b = good;
+    b[b.size() - 6] ^= 1; // the checksum
+    CHECK(!opens(b));
+}
+
 int main() {
+    gzip();
     text();
     biasing();
     paragraphs();
