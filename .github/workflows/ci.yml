@@ -54,7 +54,9 @@ jobs:
   # Every x86 level on emulated CPUs, whatever the runner has. Each one must really use the kernels meant for it.
   x86-levels:
     runs-on: ubuntu-latest
-    container: debian:13 # the runner's own C library needs AVX2
+    container: # the runner's own C library needs AVX2
+      image: debian:13
+      options: --security-opt seccomp=unconfined # for setarch
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates cmake curl g++ gcc make xz-utils zstd
       - uses: actions/checkout@v7
@@ -73,11 +75,12 @@ jobs:
           grep -q loops_avx2 symbols.txt
           ! grep -E " [VWu] " symbols.txt
       - run: |
+          # setarch -R: at random addresses, the program now and then takes memory that the emulator wants
           for c in nhm:f32 hsw:avx2 adl:avxvnni spr:avx512; do
             echo "== $c"
-            sde/sde64 -${c%:*} -- build/test_unit | tee out.txt
+            setarch -R sde/sde64 -${c%:*} -- build/test_unit | tee out.txt
             grep -q "kernels: ${c#*:}$" out.txt
-            printf '#!/bin/sh\nexec "%s" -%s -- "%s" "$@"\n' "$PWD/sde/sde64" "${c%:*}" "$PWD/build/transcribe" > emulated && chmod +x emulated
+            printf '#!/bin/sh\nexec setarch -R "%s" -%s -- "%s" "$@"\n' "$PWD/sde/sde64" "${c%:*}" "$PWD/build/transcribe" > emulated && chmod +x emulated
             for l in en:en-ru-uk ja:ja; do
               cmake -DNAME=${l%:*}-file -DLANG=${l%:*} -DARCH=x86_64 -DMODEL=.ref/models/${l#*:}.tzf -DEXE="$PWD/emulated" -DDIR=tests/golden -P tests/golden.cmake
             done
