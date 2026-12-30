@@ -209,7 +209,11 @@ template <size_t R> static void rows_q8(const float *a, size_t k, const int8_t *
 static void rows_q8(const float *a, size_t m, size_t k, const int8_t *q, const float *scale, const float *init, size_t panels, float *out, size_t stride) {
     for (size_t i = 0; i < m;) {
         const size_t r = m - i >= 4 ? 4 : m - i >= 2 ? 2 : 1;
-        (r == 4 ? rows_q8<4> : r == 2 ? rows_q8<2> : rows_q8<1>)(a + i * k, k, q, scale, init, panels, out + i * stride, stride);
+        const float *const ai = a + i * k;
+        float *const oi = out + i * stride;
+        if (r == 4) rows_q8<4>(ai, k, q, scale, init, panels, oi, stride);
+        else if (r == 2) rows_q8<2>(ai, k, q, scale, init, panels, oi, stride);
+        else rows_q8<1>(ai, k, q, scale, init, panels, oi, stride);
         i += r;
     }
 }
