@@ -2,7 +2,7 @@
 
 Versions follow [semantic versioning](https://semver.org). Until 1.0, a new minor version may change the API.
 
-## 0.1.1 (unreleased)
+## 0.1.1 (2026-12-31)
 
 - Model files load as tinyasr ships them, compressed with gzip. Every function that loads a model accepts them, and their
   checksum is verified. Unpacked files still load faster and need less memory while loading.
